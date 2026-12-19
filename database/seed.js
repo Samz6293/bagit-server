@@ -4,7 +4,7 @@ import { mongoClient } from "./connect.js";
 const categories = [
     {
         name: "Plastic",
-        description: "Drink bottles, food tubs, bags and wrap.",
+        description: "Light packaging and containers from the kitchen and bathroom.",
         examples: ["Drink bottles", "Food tubs", "Shopping bags"],
         image: "/categories/plastic.svg",
         pricePerKg: 0.5,
@@ -14,7 +14,7 @@ const categories = [
     },
     {
         name: "Paper",
-        description: "Newspapers, boxes, old books and drink cartons.",
+        description: "Anything made of paper or card that’s clean and dry.",
         examples: ["Newspapers", "Delivery boxes", "Old books", "Envelopes"],
         image: "/categories/paper.svg",
         pricePerKg: 0.4,
@@ -24,7 +24,7 @@ const categories = [
     },
     {
         name: "Glass",
-        description: "Jars and bottles. Broken is fine, just wrap it.",
+        description: "Empty glass containers. Wrap broken glass before you bag it.",
         examples: ["Jam jars", "Drink bottles", "Sauce bottles"],
         image: "/categories/glass.svg",
         pricePerKg: 0.2,
@@ -34,7 +34,7 @@ const categories = [
     },
     {
         name: "Metal",
-        description: "Cans, tins, foil and worn-out pots and pans.",
+        description: "Small metal things from around the house.",
         examples: ["Drink cans", "Food tins", "Foil", "Old pots and pans"],
         image: "/categories/metal.svg",
         pricePerKg: 0.9,
