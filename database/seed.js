@@ -1,5 +1,5 @@
 import { categoriesCollection } from "../models/category.js";
-import { client } from "./connect.js";
+import { mongoClient } from "./connect.js";
 
 const categories = [
     {
@@ -50,4 +50,4 @@ for (const category of categories) {
 }
 
 console.log("Categories are ready");
-await client.close();
+await mongoClient.close();

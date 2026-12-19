@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { getActiveCategories } from "../controllers/categories.js";
 
-const router = Router();
+// every path here starts with /categories, because index.js adds it
+const categoriesRouter = Router();
 
-router.get("/", getActiveCategories);
+// GET /categories
+categoriesRouter.get("/", getActiveCategories);
 
-export default router;
+export default categoriesRouter;
