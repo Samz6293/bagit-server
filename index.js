@@ -1,6 +1,7 @@
 import "dotenv/config";
 import cors from "cors";
 import express from "express";
+import areasRouter from "./routes/areas.js";
 import categoriesRouter from "./routes/categories.js";
 
 const app = express();
@@ -12,6 +13,7 @@ app.use(express.json());
 // Routes
 app.get("/", (req, res) => res.send({ message: "Bagit server is running" }));
 app.use("/categories", categoriesRouter);
+app.use("/areas", areasRouter);
 
 // No route matched
 app.use((req, res) => res.status(404).send({ message: "We can't find that" }));
