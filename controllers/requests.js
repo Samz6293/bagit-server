@@ -122,3 +122,16 @@ export async function createRequest(req, res) {
     const result = await requestsCollection.insertOne(request);
     res.status(201).send({ ...request, _id: result.insertedId });
 }
+
+// The logged-in customer's own requests, newest first, for My Requests
+export async function getMyRequests(req, res) {
+    // the id comes from the token, never from the URL, so nobody can ask for someone else's
+    const requests = await requestsCollection
+        .find({ "customer.id": req.user.id })
+        // only what the list shows: 1 means "send this field"
+        .project({ requestNumber: 1, "items.name": 1, "items.estimatedWeight": 1, totalWeight: 1, status: 1, createdAt: 1 })
+        .sort({ createdAt: -1 })
+        .toArray();
+
+    res.send(requests);
+}
