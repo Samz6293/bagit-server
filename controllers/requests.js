@@ -53,10 +53,11 @@ function readPickup(body) {
     if (!address) return { message: "Please add the pickup address" };
     if (!ObjectId.isValid(areaId)) return { message: "Please choose your area" };
 
-    // from today, not tomorrow: the server's clock is UTC, so for a customer ahead of UTC "tomorrow" can still be today here
+    // one day of slack at each end: the server's clock is UTC, and for a customer ahead of UTC (Bangladesh is +6)
+    // their "tomorrow" can still be today here, and their 14th day our 15th
     const today = new Date();
     const lastDay = new Date();
-    lastDay.setUTCDate(today.getUTCDate() + daysAhead);
+    lastDay.setUTCDate(today.getUTCDate() + daysAhead + 1);
     // a made-up date like "2026-02-31" becomes another day, so the text changes
     const isRealDate = /^\d{4}-\d{2}-\d{2}$/.test(pickupDate) && toDateText(new Date(pickupDate)) === pickupDate;
     if (!isRealDate || pickupDate < toDateText(today) || pickupDate > toDateText(lastDay)) {
