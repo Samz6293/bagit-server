@@ -223,3 +223,68 @@ export async function getOperatorStats(req, res) {
         })),
     });
 }
+
+// Everything the Customer's overview shows, from their own requests only: Customer only
+export async function getCustomerStats(req, res) {
+    // the same $facet as the others; the first step keeps only this customer's requests, by the id in the token
+    const [facets] = await requestsCollection.aggregate([
+        { $match: { "customer.id": req.user.id } },
+        {
+            $facet: {
+                totals: [
+                    {
+                        $group: {
+                            _id: null,
+                            requests: { $sum: 1 },
+                            // waiting for the Admin or the Operator: sent or approved, but no date yet
+                            pending: { $sum: { $cond: [{ $in: ["$status", ["REQUESTED", "APPROVED"]] }, 1, 0] } },
+                            scheduled: { $sum: { $cond: [{ $eq: ["$status", "SCHEDULED"] }, 1, 0] } },
+                            completed: { $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] } },
+                            collectedKg: { $sum: { $ifNull: ["$totalWeight", 0] } },
+                            // only money Stripe confirmed: paymentStatus is PAID only after the server checked it
+                            paid: { $sum: { $cond: [{ $eq: ["$paymentStatus", "PAID"] }, { $ifNull: ["$finalFee", 0] }, 0] } },
+                        },
+                    },
+                ],
+                byStatus: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+                // the five newest, cancelled and rejected ones too: it's their own history
+                recent: [
+                    { $sort: { createdAt: -1 } },
+                    { $limit: 5 },
+                    { $project: { requestNumber: 1, createdAt: 1, status: 1, totalWeight: 1, "items.name": 1, "items.estimatedWeight": 1 } },
+                ],
+                // the oldest one waiting for a payment, for the "ready to pay" banner
+                toPay: [
+                    { $match: { status: "AWAITING_PAYMENT" } },
+                    { $sort: { createdAt: 1 } },
+                    { $limit: 1 },
+                    { $project: { requestNumber: 1, finalFee: 1, totalWeight: 1 } },
+                ],
+            },
+        },
+    ]).toArray();
+
+    const totals = facets.totals[0] ?? { requests: 0, pending: 0, scheduled: 0, completed: 0, collectedKg: 0, paid: 0 };
+    const toPay = facets.toPay[0];
+
+    res.send({
+        totals: {
+            requests: totals.requests,
+            pending: totals.pending,
+            scheduled: totals.scheduled,
+            completed: totals.completed,
+            collectedKg: toTenths(totals.collectedKg),
+            paid: toCents(totals.paid),
+        },
+        byStatus: facets.byStatus.map((row) => ({ status: row._id, count: row.count })),
+        recent: facets.recent.map((request) => ({
+            _id: request._id,
+            requestNumber: request.requestNumber,
+            kinds: request.items.map((item) => item.name),
+            createdAt: request.createdAt,
+            status: request.status,
+            kg: request.totalWeight ?? request.items.reduce((sum, item) => sum + item.estimatedWeight, 0),
+        })),
+        toPay: toPay ? { _id: toPay._id, requestNumber: toPay.requestNumber, finalFee: toPay.finalFee, kg: toPay.totalWeight } : null,
+    });
+}
