@@ -2,6 +2,10 @@
 
 The API behind [Bagit](https://github.com/Samz6293/bagit-client), a waste collection and recycling platform. Express and MongoDB, with Stripe for payments and Google Gemini for the Ask Bagit chat.
 
+- **Live API:** https://bagit-server-five.vercel.app/
+- **Live site:** https://bagit-smz.vercel.app/
+- **Code:** [bagit-server](https://github.com/Samz6293/bagit-server) (this repo) and [bagit-client](https://github.com/Samz6293/bagit-client)
+
 ## What it does
 
 - **Logins and roles:** the website logs people in with Better Auth and sends a signed JWT. `verifyToken` checks it against the website's public keys, and `verifyRole` lets only the right role in. Customers and operators only ever reach their own requests and jobs; anyone else's gets 404.
