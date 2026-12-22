@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 import { centersCollection } from "../models/center.js";
 import { notify } from "../models/notification.js";
-import { requestsCollection, timeSlots } from "../models/request.js";
+import { minimumFee, requestsCollection, timeSlots } from "../models/request.js";
 
 // everything here is an Operator's own job: every filter has "operator.id" from the token,
 // so someone else's job gets the same 404 as one that doesn't exist
@@ -145,7 +145,7 @@ export async function confirmJob(req, res) {
 
     // an update written as a list is a pipeline: its $set can read the request's own fields ("$items"),
     // so the sum is worked out inside MongoDB in the same step that checks and changes the status
-    // $map: each item's actualWeight × pricePerKg; $sum adds them; $round to the cent
+    // $map: each item's actualWeight × pricePerKg; $sum adds them; $round to the cent; $max raises it to minimumFee
     // $concatArrays adds to history, because $push doesn't work inside a pipeline
     const confirmed = await requestsCollection.findOneAndUpdate(
         { ...filter, status: "COLLECTED" },
@@ -153,7 +153,7 @@ export async function confirmJob(req, res) {
             {
                 $set: {
                     status: "AWAITING_PAYMENT",
-                    finalFee: { $round: [{ $sum: { $map: { input: "$items", as: "item", in: { $multiply: ["$$item.actualWeight", "$$item.pricePerKg"] } } } }, 2] },
+                    finalFee: { $max: [{ $round: [{ $sum: { $map: { input: "$items", as: "item", in: { $multiply: ["$$item.actualWeight", "$$item.pricePerKg"] } } } }, 2] }, minimumFee] },
                     history: { $concatArrays: ["$history", [{ status: "AWAITING_PAYMENT", at: new Date() }]] },
                 },
             },

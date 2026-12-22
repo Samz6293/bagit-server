@@ -3,6 +3,7 @@ import { db } from "../database/connect.js";
 // requestNumber, customer { id, name, email, phone }, items, estimatedFee,
 // address, areaId, areaName, pickupDate, timeSlot, instructions,
 // status, paymentStatus, history, createdAt
+// paymentStatus: UNPAID, PENDING while Stripe’s page is open, PAID, or FAILED after a declined card; the payments collection keeps each try
 // fields other features already read:
 // areaId: the area's _id as a string
 // totalWeight: kg the Operator weighed, missing until collection
@@ -24,4 +25,8 @@ export const requestsCollection = db.collection("requests");
 export const countersCollection = db.collection("counters");
 
 // the pickup times a customer can choose; Request Pickup shows the same list
+// the smallest final price: Stripe can't take less than $0.50, so a few kg of glass is raised to it on confirm
+// the client's lib/price.ts has the same number; change both together
+export const minimumFee = 0.5;
+
 export const timeSlots = ["8 am to 10 am", "10 am to 12 pm", "12 pm to 2 pm", "2 pm to 4 pm", "4 pm to 6 pm"];
