@@ -152,24 +152,27 @@ export async function getMyRequest(req, res) {
 // the statuses a customer can still cancel from: after collection, the waste is already on the truck
 const cancellableStatuses = ["REQUESTED", "APPROVED", "SCHEDULED"];
 
-// Cancel one of the logged-in customer's requests, before it is collected
-export async function cancelMyRequest(req, res) {
+// Cancel a request before it is collected: a customer only their own, the Admin any
+export async function cancelRequest(req, res) {
     const id = req.params.id;
     if (!ObjectId.isValid(id)) return res.status(404).send({ message: "We can't find that request" });
+
+    // a customer's filter also needs their id, so they can't cancel someone else's; the Admin's doesn't
+    const whose = req.user.role === "customer" ? { "customer.id": req.user.id } : {};
 
     // the status check is part of the filter, so checking and changing happen in one step:
     // if an Operator collects it at the same moment, this finds nothing instead of cancelling collected waste
     // $in: the status is any one of the list; $push: adds to the end of history
     const now = new Date();
     const cancelled = await requestsCollection.findOneAndUpdate(
-        { _id: new ObjectId(id), "customer.id": req.user.id, status: { $in: cancellableStatuses } },
+        { _id: new ObjectId(id), ...whose, status: { $in: cancellableStatuses } },
         { $set: { status: "CANCELLED" }, $push: { history: { status: "CANCELLED", at: now } } },
         { returnDocument: "after" },
     );
     if (cancelled) return res.send(cancelled);
 
     // nothing changed: either it isn't theirs (or doesn't exist), or it has gone past SCHEDULED
-    const request = await requestsCollection.findOne({ _id: new ObjectId(id), "customer.id": req.user.id });
+    const request = await requestsCollection.findOne({ _id: new ObjectId(id), ...whose });
     if (!request) return res.status(404).send({ message: "We can't find that request" });
 
     // 409 Conflict: the request is fine, its status just doesn't allow this any more
@@ -178,4 +181,71 @@ export async function cancelMyRequest(req, res) {
     if (request.status === "CANCELLED") return res.status(409).send({ message: `${number} is already cancelled` });
     if (request.status === "REJECTED") return res.status(409).send({ message: `${number} was turned down` });
     res.status(409).send({ message: `We've already collected ${number}` });
+}
+
+// Every request from every customer, newest first, for the Admin's list
+// the whole request, because the list's popups show everything; the Admin's list filters and sorts in the browser
+export async function getAllRequests(req, res) {
+    const requests = await requestsCollection.find().sort({ createdAt: -1 }).toArray();
+    res.send(requests);
+}
+
+// Approve a request and give it to an operator, or give an approved one to another operator
+// REQUESTED becomes APPROVED; APPROVED and SCHEDULED keep their status, so a date already set stays
+export async function assignOperator(req, res) {
+    const id = req.params.id;
+    if (!ObjectId.isValid(id)) return res.status(404).send({ message: "We can't find that request" });
+
+    // only an active operator can get jobs; isActive is missing on operators made before it existed
+    const operatorId = readText(req.body.operatorId);
+    const operator = ObjectId.isValid(operatorId)
+        ? await usersCollection.findOne({ _id: new ObjectId(operatorId), role: "operator", isActive: { $ne: false } })
+        : null;
+    if (!operator) return res.status(400).send({ message: "Please choose an active operator" });
+
+    // the copy the customer sees on Request Details, and the operator's jobs read by operator.id
+    const assigned = { id: operatorId, name: operator.name, phone: operator.phone ?? "" };
+    const now = new Date();
+
+    // approve: the status check is in the filter, so two Admins approving at once can't both add APPROVED to history
+    const approved = await requestsCollection.findOneAndUpdate(
+        { _id: new ObjectId(id), status: "REQUESTED" },
+        { $set: { status: "APPROVED", operator: assigned }, $push: { history: { status: "APPROVED", at: now } } },
+        { returnDocument: "after" },
+    );
+    if (approved) return res.send(approved);
+
+    // reassign: only before collection, so collected waste always keeps the operator who weighed it
+    const reassigned = await requestsCollection.findOneAndUpdate(
+        { _id: new ObjectId(id), status: { $in: ["APPROVED", "SCHEDULED"] } },
+        { $set: { operator: assigned } },
+        { returnDocument: "after" },
+    );
+    if (reassigned) return res.send(reassigned);
+
+    const request = await requestsCollection.findOne({ _id: new ObjectId(id) });
+    if (!request) return res.status(404).send({ message: "We can't find that request" });
+    res.status(409).send({ message: `${request.requestNumber} can’t get another operator any more` });
+}
+
+// Turn down a request the Admin hasn't approved yet, with a reason the customer will read
+export async function rejectRequest(req, res) {
+    const id = req.params.id;
+    if (!ObjectId.isValid(id)) return res.status(404).send({ message: "We can't find that request" });
+
+    const rejectReason = readText(req.body.reason);
+    if (!rejectReason) return res.status(400).send({ message: "Please tell the customer why" });
+    if (rejectReason.length > 500) return res.status(400).send({ message: "Please keep the reason under 500 characters" });
+
+    const now = new Date();
+    const rejected = await requestsCollection.findOneAndUpdate(
+        { _id: new ObjectId(id), status: "REQUESTED" },
+        { $set: { status: "REJECTED", rejectReason }, $push: { history: { status: "REJECTED", at: now } } },
+        { returnDocument: "after" },
+    );
+    if (rejected) return res.send(rejected);
+
+    const request = await requestsCollection.findOne({ _id: new ObjectId(id) });
+    if (!request) return res.status(404).send({ message: "We can't find that request" });
+    res.status(409).send({ message: `${request.requestNumber} isn’t waiting for review any more` });
 }
