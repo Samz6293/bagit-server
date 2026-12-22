@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { areasCollection } from "../models/area.js";
 import { categoriesCollection } from "../models/category.js";
+import { adminIds, notify } from "../models/notification.js";
 import { countersCollection, requestsCollection, timeSlots } from "../models/request.js";
 import { usersCollection } from "../models/user.js";
 
@@ -120,6 +121,7 @@ export async function createRequest(req, res) {
     };
 
     const result = await requestsCollection.insertOne(request);
+    await notify(await adminIds(), `${request.requestNumber} is a new request from ${user.name}`, "/admin/requests");
     res.status(201).send({ ...request, _id: result.insertedId });
 }
 
@@ -169,7 +171,13 @@ export async function cancelRequest(req, res) {
         { $set: { status: "CANCELLED" }, $push: { history: { status: "CANCELLED", at: now } } },
         { returnDocument: "after" },
     );
-    if (cancelled) return res.send(cancelled);
+    if (cancelled) {
+        // the Admin cancelling tells the customer; either way the operator, if there was one, loses the job
+        const number = cancelled.requestNumber;
+        if (req.user.role === "admin") await notify([cancelled.customer.id], `${number} was cancelled`, `/dashboard/requests/${id}`);
+        await notify([cancelled.operator?.id], `${number} was cancelled, so it’s no longer your job`, "/operator/requests");
+        return res.send(cancelled);
+    }
 
     // nothing changed: either it isn't theirs (or doesn't exist), or it has gone past SCHEDULED
     const request = await requestsCollection.findOne({ _id: new ObjectId(id), ...whose });
@@ -213,15 +221,29 @@ export async function assignOperator(req, res) {
         { $set: { status: "APPROVED", operator: assigned }, $push: { history: { status: "APPROVED", at: now } } },
         { returnDocument: "after" },
     );
-    if (approved) return res.send(approved);
+    if (approved) {
+        const number = approved.requestNumber;
+        await notify([approved.customer.id], `${number} was approved. ${operator.name} will collect it`, `/dashboard/requests/${id}`);
+        await notify([operatorId], `You have a new job: ${number}`, `/operator/requests/${id}`);
+        return res.send(approved);
+    }
 
     // reassign: only before collection, so collected waste always keeps the operator who weighed it
-    const reassigned = await requestsCollection.findOneAndUpdate(
+    // returnDocument "before": the old operator, so they can be told the job moved
+    const before = await requestsCollection.findOneAndUpdate(
         { _id: new ObjectId(id), status: { $in: ["APPROVED", "SCHEDULED"] } },
         { $set: { operator: assigned } },
-        { returnDocument: "after" },
+        { returnDocument: "before" },
     );
-    if (reassigned) return res.send(reassigned);
+    if (before) {
+        const number = before.requestNumber;
+        if (before.operator?.id !== operatorId) {
+            await notify([operatorId], `You have a new job: ${number}`, `/operator/requests/${id}`);
+            await notify([before.operator?.id], `${number} moved to another operator`, "/operator/requests");
+            await notify([before.customer.id], `${number} has a new operator: ${operator.name}`, `/dashboard/requests/${id}`);
+        }
+        return res.send({ ...before, operator: assigned });
+    }
 
     const request = await requestsCollection.findOne({ _id: new ObjectId(id) });
     if (!request) return res.status(404).send({ message: "We can't find that request" });
@@ -243,7 +265,10 @@ export async function rejectRequest(req, res) {
         { $set: { status: "REJECTED", rejectReason }, $push: { history: { status: "REJECTED", at: now } } },
         { returnDocument: "after" },
     );
-    if (rejected) return res.send(rejected);
+    if (rejected) {
+        await notify([rejected.customer.id], `${rejected.requestNumber} was turned down. See why`, `/dashboard/requests/${id}`);
+        return res.send(rejected);
+    }
 
     const request = await requestsCollection.findOne({ _id: new ObjectId(id) });
     if (!request) return res.status(404).send({ message: "We can't find that request" });
