@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import areasRouter from "./routes/areas.js";
 import categoriesRouter from "./routes/categories.js";
+import operatorsRouter from "./routes/operators.js";
 import requestsRouter from "./routes/requests.js";
 
 const app = express();
@@ -16,6 +17,7 @@ app.get("/", (req, res) => res.send({ message: "Bagit server is running" }));
 app.use("/categories", categoriesRouter);
 app.use("/areas", areasRouter);
 app.use("/requests", requestsRouter);
+app.use("/operators", operatorsRouter);
 
 // No route matched
 app.use((req, res) => res.status(404).send({ message: "We can't find that" }));
