@@ -3,8 +3,10 @@ import cors from "cors";
 import express from "express";
 import areasRouter from "./routes/areas.js";
 import categoriesRouter from "./routes/categories.js";
+import centersRouter from "./routes/centers.js";
 import operatorsRouter from "./routes/operators.js";
 import requestsRouter from "./routes/requests.js";
+import statsRouter from "./routes/stats.js";
 
 const app = express();
 const port = process.env.PORT || 8000;
@@ -18,6 +20,8 @@ app.use("/categories", categoriesRouter);
 app.use("/areas", areasRouter);
 app.use("/requests", requestsRouter);
 app.use("/operators", operatorsRouter);
+app.use("/centers", centersRouter);
+app.use("/stats", statsRouter);
 
 // No route matched
 app.use((req, res) => res.status(404).send({ message: "We can't find that" }));
