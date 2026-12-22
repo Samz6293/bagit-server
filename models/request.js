@@ -6,6 +6,14 @@ import { db } from "../database/connect.js";
 // fields other features already read:
 // areaId: the area's _id as a string
 // totalWeight: kg the Operator weighed, missing until collection
+// saved later by the Admin and Operator, read by Request Details (all missing until then):
+// operator { id, name, phone }: set on approve
+// rejectReason: the Admin's reason, set on reject
+// pickupDate, timeSlot: the Operator overwrites the customer's choice on schedule
+// items[].actualWeight: kg of each kind, set on weighing
+// finalFee: weighed kg times each item's saved pricePerKg, set on confirm
+// operatorNote: the Operator's note
+// recycling { recycledWeight, centerName, notRecycledWeight, notRecycledReason }: set at the end
 export const requestsCollection = db.collection("requests");
 
 // one document, { _id: "requests", count }, that hands out the next request number

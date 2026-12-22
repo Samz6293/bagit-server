@@ -135,3 +135,16 @@ export async function getMyRequests(req, res) {
 
     res.send(requests);
 }
+
+// One of the logged-in customer's requests, with everything, for its Request Details page
+export async function getMyRequest(req, res) {
+    const id = req.params.id;
+    // new ObjectId() throws on a made-up id, so check first and give it the same answer as a missing request
+    if (!ObjectId.isValid(id)) return res.status(404).send({ message: "We can't find that request" });
+
+    // both in one query: someone else's request gets the same 404 as a missing one, so nobody learns it exists
+    const request = await requestsCollection.findOne({ _id: new ObjectId(id), "customer.id": req.user.id });
+    if (!request) return res.status(404).send({ message: "We can't find that request" });
+
+    res.send(request);
+}
