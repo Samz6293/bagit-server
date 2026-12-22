@@ -3,6 +3,7 @@ import { areasCollection } from "../models/area.js";
 import { categoriesCollection } from "../models/category.js";
 import { adminIds, notify } from "../models/notification.js";
 import { countersCollection, requestsCollection, timeSlots } from "../models/request.js";
+import { settlePendingPayment } from "./payments.js";
 import { usersCollection } from "../models/user.js";
 
 // where imgbb keeps uploaded photos; our upload route on the client puts them there
@@ -145,8 +146,15 @@ export async function getMyRequest(req, res) {
     if (!ObjectId.isValid(id)) return res.status(404).send({ message: "We can't find that request" });
 
     // both in one query: someone else's request gets the same 404 as a missing one, so nobody learns it exists
-    const request = await requestsCollection.findOne({ _id: new ObjectId(id), "customer.id": req.user.id });
+    const filter = { _id: new ObjectId(id), "customer.id": req.user.id };
+    let request = await requestsCollection.findOne(filter);
     if (!request) return res.status(404).send({ message: "We can't find that request" });
+
+    // a payment left open: ask Stripe how it went first, so the page shows Paid (or Unpaid again) instead of Pending
+    if (request.paymentStatus === "PENDING") {
+        await settlePendingPayment(id);
+        request = await requestsCollection.findOne(filter);
+    }
 
     res.send(request);
 }

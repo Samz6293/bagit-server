@@ -6,13 +6,19 @@ import categoriesRouter from "./routes/categories.js";
 import centersRouter from "./routes/centers.js";
 import notificationsRouter from "./routes/notifications.js";
 import operatorsRouter from "./routes/operators.js";
+import paymentsRouter from "./routes/payments.js";
 import requestsRouter from "./routes/requests.js";
 import statsRouter from "./routes/stats.js";
+import { stripeWebhook } from "./controllers/payments.js";
 
 const app = express();
 const port = process.env.PORT || 8000;
 
 app.use(cors({ origin: process.env.CLIENT_URL }));
+
+// Stripe's webhook comes before express.json(): Stripe signs the exact bytes it sends, so this one route keeps the body raw
+app.post("/payments/webhook", express.raw({ type: "application/json" }), stripeWebhook);
+
 app.use(express.json());
 
 // Routes
@@ -24,6 +30,7 @@ app.use("/operators", operatorsRouter);
 app.use("/centers", centersRouter);
 app.use("/stats", statsRouter);
 app.use("/notifications", notificationsRouter);
+app.use("/payments", paymentsRouter);
 
 // No route matched
 app.use((req, res) => res.status(404).send({ message: "We can't find that" }));
