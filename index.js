@@ -1,6 +1,7 @@
 import "dotenv/config";
 import cors from "cors";
 import express from "express";
+import aiRouter from "./routes/ai.js";
 import areasRouter from "./routes/areas.js";
 import categoriesRouter from "./routes/categories.js";
 import centersRouter from "./routes/centers.js";
@@ -31,6 +32,7 @@ app.use("/centers", centersRouter);
 app.use("/stats", statsRouter);
 app.use("/notifications", notificationsRouter);
 app.use("/payments", paymentsRouter);
+app.use("/ai", aiRouter);
 
 // No route matched
 app.use((req, res) => res.status(404).send({ message: "We can't find that" }));
