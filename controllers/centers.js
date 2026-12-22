@@ -29,15 +29,18 @@ export async function getActiveCenters(req, res) {
 export async function getAllCenters(req, res) {
     const centers = await centersCollection.find().sort({ name: 1 }).toArray();
 
-    // inside MongoDB: only requests with recycling, then one total per center name
+    // inside MongoDB: one document per kind of waste ($unwind), only the finished ones, then one total per center name
+    // $addToSet keeps each request id once, so a request with two kinds at one center counts once
     const totals = await requestsCollection.aggregate([
-        { $match: { "recycling.centerName": { $exists: true } } },
-        { $group: { _id: "$recycling.centerName", recycledKg: { $sum: "$recycling.recycledWeight" }, requestCount: { $sum: 1 } } },
+        { $match: { status: "COMPLETED" } },
+        { $unwind: "$items" },
+        { $match: { "items.sorting.centerName": { $nin: [null, ""] } } },
+        { $group: { _id: "$items.sorting.centerName", recycledKg: { $sum: "$items.sorting.recycledWeight" }, requests: { $addToSet: "$_id" } } },
     ]).toArray();
 
     const centersWithTotals = centers.map((center) => {
         const total = totals.find((item) => item._id === center.name);
-        return { ...center, recycledKg: total?.recycledKg ?? 0, requestCount: total?.requestCount ?? 0 };
+        return { ...center, recycledKg: total?.recycledKg ?? 0, requestCount: total?.requests.length ?? 0 };
     });
 
     res.send(centersWithTotals);
@@ -71,7 +74,19 @@ export async function updateCenter(req, res) {
     if (!before) return res.status(404).send({ message: "This center no longer exists" });
 
     if (before.name !== center.name) {
-        await requestsCollection.updateMany({ "recycling.centerName": before.name }, { $set: { "recycling.centerName": center.name } });
+        // $[line] with arrayFilters changes only the kinds that went to this center, inside each request's items
+        await requestsCollection.updateMany(
+            { "items.sorting.centerName": before.name },
+            { $set: { "items.$[line].sorting.centerName": center.name } },
+            { arrayFilters: [{ "line.sorting.centerName": before.name }] },
+        );
+        // the summary text joins every center's name, so it is written again for the requests that used this one
+        const changed = await requestsCollection.find({ "items.sorting.centerName": center.name, recycling: { $exists: true } }).toArray();
+        for (const request of changed) {
+            const names = [...new Set(request.items.map((item) => item.sorting?.centerName).filter(Boolean))];
+            const centerName = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+            await requestsCollection.updateOne({ _id: request._id }, { $set: { "recycling.centerName": centerName } });
+        }
     }
 
     res.send({ ...center, _id: id });
@@ -85,7 +100,8 @@ export async function deleteCenter(req, res) {
     const center = await centersCollection.findOne({ _id: new ObjectId(id) });
     if (!center) return res.status(404).send({ message: "This center no longer exists" });
 
-    const used = await requestsCollection.countDocuments({ "recycling.centerName": center.name });
+    // also counts a kind saved with Save but not completed yet, so an open job never points at a deleted center
+    const used = await requestsCollection.countDocuments({ "items.sorting.centerName": center.name });
     if (used > 0) return res.status(409).send({ message: "Recycled waste went to this center, so it can’t be deleted. Set it to Inactive instead." });
 
     const result = await centersCollection.deleteOne({ _id: new ObjectId(id) });

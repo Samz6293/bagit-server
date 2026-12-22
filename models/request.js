@@ -13,7 +13,11 @@ import { db } from "../database/connect.js";
 // items[].actualWeight: kg of each kind, set on weighing
 // finalFee: weighed kg times each item's saved pricePerKg, set on confirm
 // operatorNote: the Operator's note
-// recycling { recycledWeight, centerName, notRecycledWeight, notRecycledReason }: set at the end
+// collectedDate: "2026-12-19", the day the Operator collected it, and proofImage: an imgbb link or "", both set on weighing
+// items[].sorting { recycledWeight, notRecycledWeight, centerName, note, status }: each kind after payment;
+//   status is "PENDING" until its two weights add up to actualWeight, then "PROCESSED"; centerName may be ""
+// recycling { recycledWeight, centerName, notRecycledWeight, notRecycledReason }: set at the end, on COMPLETED:
+//   every kind's sorting added up; centerName is every center used ("Lakeside Plastics and Greenport Recycling") or ""
 export const requestsCollection = db.collection("requests");
 
 // one document, { _id: "requests", count }, that hands out the next request number

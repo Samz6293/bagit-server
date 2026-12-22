@@ -88,9 +88,12 @@ export async function getAdminStats(req, res) {
                     { $sort: { kg: -1 } },
                     { $limit: 5 },
                 ],
+                // each kind keeps its own center, so one document per kind, finished requests only
                 byCenter: [
-                    { $match: { "recycling.centerName": { $exists: true } } },
-                    { $group: { _id: "$recycling.centerName", kg: { $sum: "$recycling.recycledWeight" } } },
+                    { $match: { status: "COMPLETED" } },
+                    { $unwind: "$items" },
+                    { $match: { "items.sorting.centerName": { $nin: [null, ""] } } },
+                    { $group: { _id: "$items.sorting.centerName", kg: { $sum: "$items.sorting.recycledWeight" } } },
                     { $sort: { kg: -1 } },
                     { $limit: 5 },
                 ],
@@ -139,6 +142,84 @@ export async function getAdminStats(req, res) {
             createdAt: request.createdAt,
             status: request.status,
             kg: request.totalWeight ?? request.items.reduce((sum, item) => sum + item.estimatedWeight, 0),
+        })),
+    });
+}
+
+// Everything the Operator's overview shows, from their own jobs only: Operator only
+export async function getOperatorStats(req, res) {
+    const months = lastMonths();
+    // collected, not yet completed: weighed, waiting for the price, the payment or the sorting
+    const afterCollection = ["COLLECTED", "AWAITING_PAYMENT", "PAID"];
+
+    // the same $facet as the Admin's, but the first step keeps only this operator's jobs; the id comes from the token
+    const [facets] = await requestsCollection.aggregate([
+        { $match: { "operator.id": req.user.id } },
+        {
+            $facet: {
+                totals: [
+                    {
+                        $group: {
+                            _id: null,
+                            // a job the Admin cancelled is no longer assigned to anyone
+                            assigned: { $sum: { $cond: [{ $ne: ["$status", "CANCELLED"] }, 1, 0] } },
+                            new: { $sum: { $cond: [{ $eq: ["$status", "APPROVED"] }, 1, 0] } },
+                            scheduled: { $sum: { $cond: [{ $eq: ["$status", "SCHEDULED"] }, 1, 0] } },
+                            // $in inside an expression: the status is one of the list
+                            collected: { $sum: { $cond: [{ $in: ["$status", afterCollection] }, 1, 0] } },
+                            completed: { $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] } },
+                            collectedKg: { $sum: { $ifNull: ["$totalWeight", 0] } },
+                        },
+                    },
+                ],
+                // pickups and kg by the month they were collected: collectedDate is "2026-12-19", so its first 7 letters are the month
+                pickupsByMonth: [
+                    { $match: { collectedDate: { $exists: true } } },
+                    { $group: { _id: { $substrBytes: ["$collectedDate", 0, 7] }, value: { $sum: 1 } } },
+                ],
+                wasteByMonth: [
+                    { $match: { collectedDate: { $exists: true } } },
+                    { $group: { _id: { $substrBytes: ["$collectedDate", 0, 7] }, value: { $sum: "$totalWeight" } } },
+                ],
+                byCategory: [
+                    { $unwind: "$items" },
+                    { $match: { "items.actualWeight": { $exists: true } } },
+                    { $group: { _id: "$items.name", kg: { $sum: "$items.actualWeight" } } },
+                ],
+                // the five newest jobs still worth looking at: cancelled ones are gone from their list
+                latest: [
+                    { $match: { status: { $ne: "CANCELLED" } } },
+                    { $sort: { createdAt: -1 } },
+                    { $limit: 5 },
+                    { $project: { requestNumber: 1, "customer.name": 1, address: 1, pickupDate: 1, status: 1, totalWeight: 1, "items.estimatedWeight": 1 } },
+                ],
+            },
+        },
+    ]).toArray();
+
+    const totals = facets.totals[0] ?? { assigned: 0, new: 0, scheduled: 0, collected: 0, completed: 0, collectedKg: 0 };
+
+    res.send({
+        totals: {
+            assigned: totals.assigned,
+            new: totals.new,
+            scheduled: totals.scheduled,
+            collected: totals.collected,
+            completed: totals.completed,
+            collectedKg: toTenths(totals.collectedKg),
+        },
+        months,
+        pickupsByMonth: perMonth(months, facets.pickupsByMonth),
+        wasteByMonth: perMonth(months, facets.wasteByMonth).map(toTenths),
+        byCategory: orderCategories(facets.byCategory, await categoriesCollection.find({}, { projection: { name: 1 } }).sort({ _id: 1 }).toArray()),
+        latest: facets.latest.map((job) => ({
+            _id: job._id,
+            requestNumber: job.requestNumber,
+            customerName: job.customer.name,
+            address: job.address,
+            pickupDate: job.pickupDate,
+            status: job.status,
+            kg: job.totalWeight ?? job.items.reduce((sum, item) => sum + item.estimatedWeight, 0),
         })),
     });
 }
