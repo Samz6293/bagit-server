@@ -148,3 +148,34 @@ export async function getMyRequest(req, res) {
 
     res.send(request);
 }
+
+// the statuses a customer can still cancel from: after collection, the waste is already on the truck
+const cancellableStatuses = ["REQUESTED", "APPROVED", "SCHEDULED"];
+
+// Cancel one of the logged-in customer's requests, before it is collected
+export async function cancelMyRequest(req, res) {
+    const id = req.params.id;
+    if (!ObjectId.isValid(id)) return res.status(404).send({ message: "We can't find that request" });
+
+    // the status check is part of the filter, so checking and changing happen in one step:
+    // if an Operator collects it at the same moment, this finds nothing instead of cancelling collected waste
+    // $in: the status is any one of the list; $push: adds to the end of history
+    const now = new Date();
+    const cancelled = await requestsCollection.findOneAndUpdate(
+        { _id: new ObjectId(id), "customer.id": req.user.id, status: { $in: cancellableStatuses } },
+        { $set: { status: "CANCELLED" }, $push: { history: { status: "CANCELLED", at: now } } },
+        { returnDocument: "after" },
+    );
+    if (cancelled) return res.send(cancelled);
+
+    // nothing changed: either it isn't theirs (or doesn't exist), or it has gone past SCHEDULED
+    const request = await requestsCollection.findOne({ _id: new ObjectId(id), "customer.id": req.user.id });
+    if (!request) return res.status(404).send({ message: "We can't find that request" });
+
+    // 409 Conflict: the request is fine, its status just doesn't allow this any more
+    // only CANCELLED and REJECTED end before collection; every other status here comes after it
+    const number = request.requestNumber;
+    if (request.status === "CANCELLED") return res.status(409).send({ message: `${number} is already cancelled` });
+    if (request.status === "REJECTED") return res.status(409).send({ message: `${number} was turned down` });
+    res.status(409).send({ message: `We've already collected ${number}` });
+}
